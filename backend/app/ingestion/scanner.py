@@ -1,5 +1,8 @@
 
+from dataclasses import dataclass
 from pathlib import Path
+import os
+
 
 IGNORE_DIRS = {
     ".git",
@@ -16,7 +19,18 @@ SUPPORTED_EXTENSIONS = {".py"}
 MAX_FILE_SIZE = 5 * 1024 * 1024  # 5 MB
 
 
-def scan_repository(repo_path: str) -> list[Path]:
+@dataclass
+class FileMetadata:
+    absolute_path: Path
+    relative_path: Path
+    extension: str
+    size_bytes: int
+
+
+
+def scan_repository(repo_path: str) -> list[FileMetadata]:
+    """Scan a repository and collect metadata for supported files."""
+
     root = Path(repo_path).resolve()
 
     if not root.exists():
@@ -27,22 +41,36 @@ def scan_repository(repo_path: str) -> list[Path]:
 
     files = []
 
-    for path in root.rglob("*"):
-        if not path.is_file():
-            continue
+    for current_root, dirs, filenames in os.walk(root):
+        # Prevent traversal into ignored or hidden directories.
+        dirs[:] = [
+            directory
+            for directory in dirs
+            if directory not in IGNORE_DIRS
+            and not directory.startswith(".")
+        ]
 
-        if any(part in IGNORE_DIRS for part in path.parts):
-            continue
+        for filename in filenames:
+            if filename.startswith("."):
+                continue
 
-        if path.name.startswith("."):
-            continue
+            path = Path(current_root) / filename
 
-        if path.suffix.lower() not in SUPPORTED_EXTENSIONS:
-            continue
+            if path.suffix.lower() not in SUPPORTED_EXTENSIONS:
+                continue
 
-        if path.stat().st_size > MAX_FILE_SIZE:
-            continue
+            size_bytes = path.stat().st_size
 
-        files.append(path)
+            if size_bytes > MAX_FILE_SIZE:
+                continue
 
-    return sorted(files)
+            files.append(
+                FileMetadata(
+                    absolute_path=path,
+                    relative_path=path.relative_to(root),
+                    extension=path.suffix.lower(),
+                    size_bytes=size_bytes,
+                )
+            )
+
+    return sorted(files, key=lambda file: file.relative_path)
