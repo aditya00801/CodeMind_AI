@@ -80,3 +80,35 @@ def test_chunk_empty_file():
     chunks = chunk_python_file("", "app/empty.py")
 
     assert chunks == []
+
+def test_chunk_metadata():
+    source = """import os
+from pathlib import Path
+
+class User:
+    pass
+
+def calculate_age():
+    return 25
+"""
+
+    chunks = chunk_python_file(source, "app/models/user.py")
+
+    assert len(chunks) == 2
+
+    for chunk in chunks:
+        assert chunk.language == "python"
+        assert chunk.file_path == str(Path("app/models/user.py"))
+        assert chunk.imports == [
+            "import os",
+            "from pathlib import Path",
+        ]
+
+    assert chunks[0].name == "User"
+    assert chunks[0].qualified_name == "User"
+
+    assert chunks[1].name == "calculate_age"
+    assert chunks[1].qualified_name == "calculate_age"
+
+    # Each chunk should have an independent imports list.
+    assert chunks[0].imports is not chunks[1].imports
