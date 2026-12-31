@@ -2,6 +2,7 @@ from app.ingestion.parser import (
     parse_python,
     extract_definitions,
     extract_imports,
+    extract_function_calls,
 )
 
 
@@ -50,3 +51,18 @@ from fastapi import FastAPI
     assert imports[1]["code"] == "import numpy as np"
     assert imports[2]["code"] == "from pathlib import Path"
     assert imports[3]["code"] == "from fastapi import FastAPI"
+
+def test_extract_function_calls():
+    source = """
+user = get_user(user_id)
+result = model.predict(data)
+print(result)
+"""
+
+    tree = parse_python(source)
+    calls = extract_function_calls(tree)
+
+    assert len(calls) == 3
+    assert calls[0]["name"] == "get_user"
+    assert calls[1]["name"] == "model.predict"
+    assert calls[2]["name"] == "print"

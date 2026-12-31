@@ -54,3 +54,24 @@ def extract_imports(tree):
 
     traverse(tree.root_node)
     return imports
+
+def extract_function_calls(tree):
+    """Extract function and method calls from a Python syntax tree."""
+
+    calls = []
+
+    def traverse(node):
+        if node.type == "call":
+            function_node = node.child_by_field_name("function")
+
+            calls.append({
+                "name": function_node.text.decode("utf-8"),
+                "start_line": node.start_point.row + 1,
+                "end_line": node.end_point.row + 1,
+            })
+
+        for child in node.children:
+            traverse(child)
+
+    traverse(tree.root_node)
+    return calls
