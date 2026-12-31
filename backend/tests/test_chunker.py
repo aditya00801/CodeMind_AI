@@ -112,3 +112,28 @@ def calculate_age():
 
     # Each chunk should have an independent imports list.
     assert chunks[0].imports is not chunks[1].imports
+
+def test_chunk_oversized_class():
+    method_body = "        value = 1\n" * 70
+
+    source = (
+        "class LargeClass:\n"
+        "    def first_method(self):\n"
+        + method_body
+        + "\n    def second_method(self):\n"
+        + method_body
+    )
+
+    chunks = chunk_python_file(source, "app/models/large.py")
+
+    assert len(chunks) == 2
+
+    assert chunks[0].name == "first_method"
+    assert chunks[0].qualified_name == "LargeClass.first_method"
+
+    assert chunks[1].name == "second_method"
+    assert chunks[1].qualified_name == "LargeClass.second_method"
+
+    for chunk in chunks:
+        assert "class LargeClass:" in chunk.content
+        assert chunk.chunk_type == "function_definition"

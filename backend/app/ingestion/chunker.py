@@ -4,6 +4,7 @@ from pathlib import Path
 
 from app.ingestion.parser import parse_python, extract_imports
 
+MAX_CHUNK_SIZE = 2000
 
 @dataclass
 class CodeChunk:
@@ -17,9 +18,84 @@ class CodeChunk:
     language: str = "python"
     imports: list[str] = field(default_factory=list)
 
+def _create_chunk(
+    node,
+    chunk_type: str,
+    name: str,
+    content: str,
+    file_path: str,
+    imports: list[str],
+    qualified_name: str,
+) -> CodeChunk:
+    """Create and return a CodeChunk with source location and metadata."""
+
+    return CodeChunk(
+        chunk_type=chunk_type,
+        name=name,
+        content=content,
+        file_path=str(Path(file_path)),
+        start_line=node.start_point.row + 1,
+        end_line=node.end_point.row + 1,
+        qualified_name=qualified_name,
+        imports=imports.copy(),
+    )
+
+def _chunk_large_class(
+    node,
+    definition,
+    file_path: str,
+    imports: list[str],
+) -> list[CodeChunk]:
+    """Split an oversized class into method-level chunks."""
+
+    body = definition.child_by_field_name("body")
+
+    if body is None:
+        return []
+
+    class_name = definition.child_by_field_name("name").text.decode("utf-8")
+
+    # Preserve the class declaration and decorators as shared context.
+    class_context = node.text[
+        :body.start_byte - node.start_byte
+    ].decode("utf-8")
+
+    chunks = []
+
+    for method_node in body.named_children:
+        method_definition = method_node
+
+        if method_node.type == "decorated_definition":
+            method_definition = next(
+                (
+                    child for child in method_node.named_children
+                    if child.type == "function_definition"
+                ),
+                None,
+            )
+
+        if method_definition is None or method_definition.type != "function_definition":
+            continue
+
+        method_name = method_definition.child_by_field_name("name").text.decode("utf-8")
+
+        chunks.append(
+            _create_chunk(
+                node=method_node,
+                chunk_type="function_definition",
+                name=method_name,
+                content=class_context + method_node.text.decode("utf-8"),
+                file_path=file_path,
+                imports=imports,
+                qualified_name=f"{class_name}.{method_name}",
+            )
+        )
+
+    return chunks
+
 
 def chunk_python_file(source: str, file_path: str) -> list[CodeChunk]:
-    """Split Python source into top-level class and function chunks."""
+    """Split Python source into chunks while handling oversized classes."""
 
     tree = parse_python(source)
     chunks = []
@@ -49,18 +125,35 @@ def chunk_python_file(source: str, file_path: str) -> list[CodeChunk]:
 
         name_node = definition.child_by_field_name("name")
         name = name_node.text.decode("utf-8")
+        content = node.text.decode("utf-8")
+
+        if (
+            definition.type == "class_definition"
+            and len(content) > MAX_CHUNK_SIZE
+        ):
+            class_chunks = _chunk_large_class(
+                node=node,
+                definition=definition,
+                file_path=file_path,
+                imports=imports,
+            )
+
+            if class_chunks:
+                chunks.extend(class_chunks)
+                continue
 
         chunks.append(
-            CodeChunk(
+            _create_chunk(
+                node=node,
                 chunk_type=definition.type,
                 name=name,
-                content=node.text.decode("utf-8"),
-                file_path=str(Path(file_path)),
-                start_line=node.start_point.row + 1,
-                end_line=node.end_point.row + 1,
+                content=content,
+                file_path=file_path,
+                imports=imports,
                 qualified_name=name,
-                imports=imports.copy(),
             )
         )
+
+    return chunks
 
     return chunks
