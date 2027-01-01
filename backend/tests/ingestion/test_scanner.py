@@ -64,3 +64,34 @@ def test_path_is_file(tmp_path):
 
     with pytest.raises(NotADirectoryError):
         scan_repository(str(file_path))
+
+def test_include_file_at_max_size(tmp_path):
+    from app.ingestion.scanner import MAX_FILE_SIZE
+
+    file_path = tmp_path / "max_size.py"
+    file_path.write_bytes(b"a" * MAX_FILE_SIZE)
+
+    result = scan_repository(str(tmp_path))
+
+    assert len(result) == 1
+    assert result[0].size_bytes == MAX_FILE_SIZE
+
+def test_skip_inaccessible_file(tmp_path, monkeypatch):
+    from pathlib import Path
+
+    (tmp_path / "accessible.py").write_text("print('hello')")
+    (tmp_path / "inaccessible.py").write_text("print('blocked')")
+
+    original_stat = Path.stat
+
+    def mock_stat(self, *args, **kwargs):
+        if self.name == "inaccessible.py":
+            raise PermissionError("Access denied")
+        return original_stat(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "stat", mock_stat)
+
+    result = scan_repository(str(tmp_path))
+
+    assert len(result) == 1
+    assert result[0].relative_path.name == "accessible.py"

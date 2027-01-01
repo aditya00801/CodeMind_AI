@@ -16,7 +16,7 @@ IGNORE_DIRS = {
 }
 
 SUPPORTED_EXTENSIONS = {".py"}
-MAX_FILE_SIZE = 5 * 1024 * 1024  # 5 MB
+MAX_FILE_SIZE = 5 * 1024 * 1024
 
 
 @dataclass
@@ -25,7 +25,6 @@ class FileMetadata:
     relative_path: Path
     extension: str
     size_bytes: int
-
 
 
 def scan_repository(repo_path: str) -> list[FileMetadata]:
@@ -42,7 +41,6 @@ def scan_repository(repo_path: str) -> list[FileMetadata]:
     files = []
 
     for current_root, dirs, filenames in os.walk(root):
-        # Prevent traversal into ignored or hidden directories.
         dirs[:] = [
             directory
             for directory in dirs
@@ -59,7 +57,10 @@ def scan_repository(repo_path: str) -> list[FileMetadata]:
             if path.suffix.lower() not in SUPPORTED_EXTENSIONS:
                 continue
 
-            size_bytes = path.stat().st_size
+            try:
+                size_bytes = path.stat().st_size
+            except OSError:
+                continue
 
             if size_bytes > MAX_FILE_SIZE:
                 continue
