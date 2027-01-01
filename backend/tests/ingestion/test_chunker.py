@@ -137,3 +137,30 @@ def test_chunk_oversized_class():
     for chunk in chunks:
         assert "class LargeClass:" in chunk.content
         assert chunk.chunk_type == "function_definition"
+
+def test_chunk_oversized_class_preserves_class_context():
+    method_body = "        value = 1\n" * 70
+
+    source = (
+        'class LargeClass:\n'
+        '    """Handles large operations."""\n'
+        '    category = "processing"\n'
+        '    MAX_RETRIES = 3\n'
+        '\n'
+        '    def first_method(self):\n'
+        + method_body
+        + '\n    def second_method(self):\n'
+        + method_body
+    )
+
+    chunks = chunk_python_file(source, "app/models/large.py")
+
+    assert len(chunks) == 2
+
+    for chunk in chunks:
+        assert '"""Handles large operations."""' in chunk.content
+        assert 'category = "processing"' in chunk.content
+        assert "MAX_RETRIES = 3" in chunk.content
+
+    assert chunks[0].name == "first_method"
+    assert chunks[1].name == "second_method"

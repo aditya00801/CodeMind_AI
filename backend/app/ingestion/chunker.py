@@ -6,6 +6,7 @@ from app.ingestion.parser import parse_python, extract_imports
 
 MAX_CHUNK_SIZE = 2000
 
+
 @dataclass
 class CodeChunk:
     chunk_type: str
@@ -17,6 +18,7 @@ class CodeChunk:
     qualified_name: str
     language: str = "python"
     imports: list[str] = field(default_factory=list)
+
 
 def _create_chunk(
     node,
@@ -40,6 +42,7 @@ def _create_chunk(
         imports=imports.copy(),
     )
 
+
 def _chunk_large_class(
     node,
     definition,
@@ -55,9 +58,27 @@ def _chunk_large_class(
 
     class_name = definition.child_by_field_name("name").text.decode("utf-8")
 
-    # Preserve the class declaration and decorators as shared context.
+    first_method = next(
+        (
+            child for child in body.named_children
+            if child.type in {"function_definition", "decorated_definition"}
+            and (
+                child.type == "function_definition"
+                or any(
+                    nested.type == "function_definition"
+                    for nested in child.named_children
+                )
+            )
+        ),
+        None,
+    )
+
+    if first_method is None:
+        return []
+
+    # Preserve the class declaration and all statements before its first method.
     class_context = node.text[
-        :body.start_byte - node.start_byte
+        :first_method.start_byte - node.start_byte
     ].decode("utf-8")
 
     chunks = []
@@ -153,7 +174,5 @@ def chunk_python_file(source: str, file_path: str) -> list[CodeChunk]:
                 qualified_name=name,
             )
         )
-
-    return chunks
 
     return chunks
