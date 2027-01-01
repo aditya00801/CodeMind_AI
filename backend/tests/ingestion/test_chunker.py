@@ -198,3 +198,24 @@ def test_oversized_class_without_methods():
     assert chunks[0].name == "LargeClass"
     assert chunks[0].chunk_type == "class_definition"
     assert "value = 1" in chunks[0].content
+
+def test_chunk_oversized_function():
+    source = (
+        "def large_function():\n"
+        '    """A large function for testing."""\n'
+        + "".join(
+            f"    value_{i} = {i}\n"
+            for i in range(500)
+        )
+    )
+
+    chunks = chunk_python_file(source, "large.py")
+
+    assert len(chunks) > 1
+    assert all(chunk.chunk_type == "function_definition" for chunk in chunks)
+    assert all(chunk.name == "large_function" for chunk in chunks)
+    assert all(chunk.qualified_name == "large_function" for chunk in chunks)
+    assert all("def large_function():" in chunk.content for chunk in chunks)
+    assert all("A large function for testing." in chunk.content for chunk in chunks)
+
+

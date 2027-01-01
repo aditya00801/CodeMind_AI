@@ -76,7 +76,7 @@ def _chunk_large_class(
     if first_method is None:
         return []
 
-    # Preserve the class declaration and all statements before its first method.
+    # Preserve the class declaration and statements before its first method.
     class_context = node.text[
         :first_method.start_byte - node.start_byte
     ].decode("utf-8")
@@ -115,8 +115,105 @@ def _chunk_large_class(
     return chunks
 
 
+def _chunk_large_function(
+    node,
+    definition,
+    file_path: str,
+    imports: list[str],
+) -> list[CodeChunk]:
+    """Split an oversized function into statement-level chunks."""
+
+    body = definition.child_by_field_name("body")
+
+    if body is None:
+        return []
+
+    statements = body.named_children
+
+    if not statements:
+        return []
+
+    # Keep the function header, decorators, and docstring in every chunk.
+    prefix_end = statements[0].start_byte
+
+    first_statement = statements[0]
+    is_docstring = (
+        first_statement.type == "expression_statement"
+        and first_statement.named_children
+        and first_statement.named_children[0].type == "string"
+    )
+
+    if is_docstring and len(statements) > 1:
+        prefix_end = statements[1].start_byte
+        statements = statements[1:]
+
+    prefix = node.text[:prefix_end - node.start_byte].decode("utf-8")
+
+    if not statements:
+        return []
+
+    source = node.text
+    chunks = []
+    current_statements = []
+
+    for statement in statements:
+        candidate = current_statements + [statement]
+
+        start = candidate[0].start_byte - node.start_byte
+        end = candidate[-1].end_byte - node.start_byte
+
+        content = prefix + source[start:end].decode("utf-8")
+
+        if len(content) > MAX_CHUNK_SIZE and current_statements:
+            previous_start = (
+                current_statements[0].start_byte - node.start_byte
+            )
+            previous_end = (
+                current_statements[-1].end_byte - node.start_byte
+            )
+
+            chunks.append(
+                CodeChunk(
+                    chunk_type="function_definition",
+                    name=definition.child_by_field_name("name").text.decode("utf-8"),
+                    content=(
+                        prefix
+                        + source[previous_start:previous_end].decode("utf-8")
+                    ),
+                    file_path=str(Path(file_path)),
+                    start_line=current_statements[0].start_point.row + 1,
+                    end_line=current_statements[-1].end_point.row + 1,
+                    qualified_name=definition.child_by_field_name("name").text.decode("utf-8"),
+                    imports=imports.copy(),
+                )
+            )
+
+            current_statements = [statement]
+        else:
+            current_statements = candidate
+
+    if current_statements:
+        start = current_statements[0].start_byte - node.start_byte
+        end = current_statements[-1].end_byte - node.start_byte
+
+        chunks.append(
+            CodeChunk(
+                chunk_type="function_definition",
+                name=definition.child_by_field_name("name").text.decode("utf-8"),
+                content=prefix + source[start:end].decode("utf-8"),
+                file_path=str(Path(file_path)),
+                start_line=current_statements[0].start_point.row + 1,
+                end_line=current_statements[-1].end_point.row + 1,
+                qualified_name=definition.child_by_field_name("name").text.decode("utf-8"),
+                imports=imports.copy(),
+            )
+        )
+
+    return chunks
+
+
 def chunk_python_file(source: str, file_path: str) -> list[CodeChunk]:
-    """Split Python source into chunks while handling oversized classes."""
+    """Split Python source into chunks while handling oversized definitions."""
 
     tree = parse_python(source)
     chunks = []
@@ -148,19 +245,24 @@ def chunk_python_file(source: str, file_path: str) -> list[CodeChunk]:
         name = name_node.text.decode("utf-8")
         content = node.text.decode("utf-8")
 
-        if (
-            definition.type == "class_definition"
-            and len(content) > MAX_CHUNK_SIZE
-        ):
-            class_chunks = _chunk_large_class(
-                node=node,
-                definition=definition,
-                file_path=file_path,
-                imports=imports,
-            )
+        if len(content) > MAX_CHUNK_SIZE:
+            if definition.type == "class_definition":
+                large_chunks = _chunk_large_class(
+                    node=node,
+                    definition=definition,
+                    file_path=file_path,
+                    imports=imports,
+                )
+            else:
+                large_chunks = _chunk_large_function(
+                    node=node,
+                    definition=definition,
+                    file_path=file_path,
+                    imports=imports,
+                )
 
-            if class_chunks:
-                chunks.extend(class_chunks)
+            if large_chunks:
+                chunks.extend(large_chunks)
                 continue
 
         chunks.append(
