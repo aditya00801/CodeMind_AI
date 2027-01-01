@@ -181,7 +181,7 @@ def _chunk_large_function(
                         + source[previous_start:previous_end].decode("utf-8")
                     ),
                     file_path=str(Path(file_path)),
-                    start_line=current_statements[0].start_point.row + 1,
+                    start_line=node.start_point.row + 1,
                     end_line=current_statements[-1].end_point.row + 1,
                     qualified_name=definition.child_by_field_name("name").text.decode("utf-8"),
                     imports=imports.copy(),
@@ -202,7 +202,7 @@ def _chunk_large_function(
                 name=definition.child_by_field_name("name").text.decode("utf-8"),
                 content=prefix + source[start:end].decode("utf-8"),
                 file_path=str(Path(file_path)),
-                start_line=current_statements[0].start_point.row + 1,
+                start_line=node.start_point.row + 1,
                 end_line=current_statements[-1].end_point.row + 1,
                 qualified_name=definition.child_by_field_name("name").text.decode("utf-8"),
                 imports=imports.copy(),
