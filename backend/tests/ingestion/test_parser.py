@@ -66,3 +66,31 @@ print(result)
     assert calls[0]["name"] == "get_user"
     assert calls[1]["name"] == "model.predict"
     assert calls[2]["name"] == "print"
+
+def test_parse_empty_source():
+    tree = parse_python("")
+
+    assert tree.root_node.type == "module"
+    assert not tree.root_node.has_error
+def test_extract_nested_and_decorated_definitions():
+    source = """
+@staticmethod
+def outer():
+    def inner():
+        pass
+"""
+
+    tree = parse_python(source)
+    definitions = extract_definitions(tree)
+
+    assert [item["name"] for item in definitions] == ["outer", "inner"]
+
+def test_extract_definitions_with_invalid_syntax():
+    source = "def broken(:"
+
+    tree = parse_python(source)
+    definitions = extract_definitions(tree)
+
+    assert tree.root_node.has_error
+    assert len(definitions) == 1
+    assert definitions[0]["name"] == "broken"
