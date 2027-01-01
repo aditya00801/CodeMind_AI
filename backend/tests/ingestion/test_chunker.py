@@ -164,3 +164,37 @@ def test_chunk_oversized_class_preserves_class_context():
 
     assert chunks[0].name == "first_method"
     assert chunks[1].name == "second_method"
+
+def test_oversized_class_preserves_decorated_methods():
+    method_body = "        value = 1\n" * 70
+
+    source = (
+        "class LargeClass:\n"
+        "    category = 'processing'\n\n"
+        "    @staticmethod\n"
+        "    def first_method():\n"
+        + method_body
+        + "\n    @classmethod\n"
+        + "    def second_method(cls):\n"
+        + method_body
+    )
+
+    chunks = chunk_python_file(source, "app/models/large.py")
+
+    assert len(chunks) == 2
+    assert "@staticmethod" in chunks[0].content
+    assert "@classmethod" in chunks[1].content
+
+
+def test_oversized_class_without_methods():
+    source = (
+        "class LargeClass:\n"
+        + "    value = 1\n" * 500
+    )
+
+    chunks = chunk_python_file(source, "app/models/large.py")
+
+    assert len(chunks) == 1
+    assert chunks[0].name == "LargeClass"
+    assert chunks[0].chunk_type == "class_definition"
+    assert "value = 1" in chunks[0].content
